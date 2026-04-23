@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TextLens — Vision OCR</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --ink:       #111827;
+      --ink2:      #374151;
+      --muted:     #6b7280;
+      --muted2:    #9ca3af;
+      --line:      #e5e7eb;
+      --line2:     #d1d5db;
+      --bg:        #f9f8f5;
+      --paper:     #ffffff;
+      --blue:      #1d4ed8;
+      --blue-dim:  #dbeafe;
+      --blue-mid:  #3b82f6;
+      --accent:    #0f2d6b;
+      --green:     #15803d;
+      --green-dim: #dcfce7;
+      --red:       #b91c1c;
+      --red-dim:   #fee2e2;
+      --shadow:    0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
+      --shadow-md: 0 4px 12px rgba(0,0,0,0.08), 0 2px 4px rgba(0,0,0,0.04);
+      --r:         6px;
+      --font-serif: 'Instrument Serif', serif;
+      --font-mono:  'IBM Plex Mono', monospace;
+      --font-body:  'DM Sans', sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 14px;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* Blueprint grid background */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(var(--line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--line) 1px, transparent 1px);
+      background-size: 28px 28px;
+      opacity: 0.45;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Layout ── */
+    .app { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+
+    /* ── Topbar ── */
+    .topbar {
+      background: var(--paper);
+      border-bottom: 1.5px solid var(--line2);
+      padding: 0 2rem;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky; top: 0; z-index: 100;
+      box-shadow: var(--shadow);
+    }
+
+    .logo {
+      display: flex; align-items: baseline; gap: 10px;
+    }
+
+    .logo-word {
+      font-family: var(--font-serif);
+      font-size: 1.5rem;
+      color: var(--accent);
+      letter-spacing: -0.02em;
+    }
+
+    .logo-word em { font-style: italic; color: var(--blue-mid); }
+
+    .logo-tag {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+      text-transform: uppercase;
+      border: 1px solid var(--line2);
+      padding: 2px 7px;
+      border-radius: 3px;
+    }
+
+    .topbar-right {
+      display: flex; align-items: center; gap: 12px;
+    }
+
+    .status-badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-family: var(--font-mono); font-size: 10px;
+      letter-spacing: 0.08em; text-transform: uppercase;
+      padding: 3px 10px; border-radius: 3px;
+      border: 1px solid var(--line2);
+      color: var(--muted); background: var(--bg);
+      transition: all 0.25s;
+    }
+    .status-badge.ready   { color: var(--green); background: var(--green-dim); border-color: #86efac; }
+    .status-badge.working { color: var(--blue);  background: var(--blue-dim);  border-color: #93c5fd; }
+    .status-badge.error   { color: var(--red);   background: var(--red-dim);   border-color: #fca5a5; }
+
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .status-badge.working .status-dot { animation: pulse 1s ease-in-out infinite; }
+    @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.3;} }
+
+    /* ── Main grid ── */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 0;
+      max-width: 1400px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 1.5rem 1.5rem 2rem;
+      gap: 1.25rem;
+      align-items: start;
+    }
+
+    @media (max-width: 900px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--paper);
+      border: 1.5px solid var(--line2);
+      border-radius: var(--r);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+    }
+
+    .card-label {
+      font-family: var(--font-mono);
+      font-size: 9px; letter-spacing: 0.18em;
+      text-transform: uppercase; color: var(--muted);
+    }
+
+    .card-body { padding: 14px; }
+
+    /* ── Tabs ── */
+    .tabs { display: flex; gap: 2px; }
+
+    .tab {
+      font-family: var(--font-mono); font-size: 9px;
+      letter-spacing: 0.12em; text-transform: uppercase;
+      padding: 4px 10px; border-radius: 3px;
+      cursor: pointer; color: var(--muted);
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+    .tab.active { color: var(--blue); background: var(--blue-dim); border-color: #bfdbfe; }
+    .tab:hover:not(.active) { background: var(--line); color: var(--ink2); }
+
+    /* ── Upload zone ── */
+    .upload-zone {
+      border: 1.5px dashed var(--line2);
+      border-radius: var(--r);
+      padding: 2rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .2s, background .2s;
+      position: relative;
+    }
+    .upload-zone:hover, .upload-zone.drag { border-color: var(--blue-mid); background: var(--blue-dim); }
+    .upload-zone input[type=file] { position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%; }
+
+    .upload-icon {
+      width: 44px; height: 44px; margin: 0 auto 10px;
+      border: 1.5px solid var(--line2); border-radius: var(--r);
+      display: flex; align-items: center; justify-content: center;
+      color: var(--blue-mid);
+    }
+    .upload-icon svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+    .upload-title { font-size: 13px; font-weight: 500; color: var(--ink2); margin-bottom: 3px; }
+    .upload-sub { font-family: var(--font-mono); font-size: 10px; color: var(--muted2); }
+
+    /* ── Image preview ── */
+    #preview-wrap { display:none; margin-top:10px; border:1.5px solid var(--line2); border-radius:var(--r); overflow:hidden; }
+    #preview-wrap img { width:100%; max-height:220px; object-fit:contain; display:block; background:#f3f4f6; }
+    .preview-meta {
+      padding: 6px 10px;
+      display: flex; justify-content: space-between; align-items: center;
+      border-top: 1px solid var(--line);
+      font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+    }
+
+    /* ── Sample gallery ── */
+    #gallery-panel { display: none; }
+
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      max-height: 320px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .gallery-grid::-webkit-scrollbar { width: 4px; }
+    .gallery-grid::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 2px; }
+
+    .gallery-item {
+      border: 1.5px solid var(--line2);
+      border-radius: var(--r);
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color .15s, box-shadow .15s;
+      position: relative;
+    }
+    .gallery-item:hover { border-color: var(--blue-mid); box-shadow: 0 0 0 3px var(--blue-dim); }
+    .gallery-item.selected { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-dim); }
+
+    .gallery-item img {
+      width: 100%; height: 90px;
+      object-fit: cover; display: block; background: #f3f4f6;
+    }
+
+    .gallery-item-name {
+      padding: 4px 6px;
+      font-family: var(--font-mono); font-size: 9px;
+      color: var(--muted); text-overflow: ellipsis;
+      white-space: nowrap; overflow: hidden;
+      border-top: 1px solid var(--line);
+    }
+
+    .gallery-selected-badge {
+      position: absolute; top: 4px; right: 4px;
+      background: var(--blue); color: #fff;
+      font-family: var(--font-mono); font-size: 8px;
+      padding: 1px 5px; border-radius: 2px;
+      display: none;
+    }
+    .gallery-item.selected .gallery-selected-badge { display: block; }
+
+    .gallery-empty {
+      grid-column: span 2;
+      text-align: center;
+      padding: 2rem;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted2);
+    }
+
+    /* ── Config fields ── */
+    .field { display:flex; flex-direction:column; gap:4px; margin-bottom:10px; }
+    .field:last-child { margin-bottom:0; }
+
+    .field-label {
+      font-family: var(--font-mono); font-size: 9px;
+      letter-spacing: 0.15em; text-transform: uppercase; color: var(--muted);
+    }
+
+    .field-input {
+      background: var(--bg); border: 1.5px solid var(--line2);
+      border-radius: 4px; color: var(--ink);
+      font-family: var(--font-mono); font-size: 11px;
+      padding: 7px 10px; outline: none; width: 100%;
+      transition: border-color .15s;
+    }
+    .field-input:focus { border-color: var(--blue-mid); background: #fff; }
+    .field-input::placeholder { color: var(--muted2); }
+
+    textarea.field-input { resize: vertical; min-height: 80px; line-height: 1.6; font-size: 11px; }
+
+    /* ── Extract button ── */
+    .btn-extract {
+      width: 100%; padding: 10px;
+      background: var(--accent); color: #fff;
+      font-family: var(--font-mono); font-size: 11px;
+      letter-spacing: 0.15em; text-transform: uppercase; font-weight: 500;
+      border: none; border-radius: 4px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      transition: background .15s, transform .1s;
+      margin-top: 12px;
+    }
+    .btn-extract:hover:not(:disabled) { background: var(--blue); }
+    .btn-extract:active:not(:disabled) { transform: scale(0.98); }
+    .btn-extract:disabled { background: var(--muted2); cursor: not-allowed; }
+    .btn-extract svg { width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2; }
+
+    /* ── Progress bar ── */
+    .progress-wrap { height: 3px; background: var(--line); border-radius: 2px; overflow:hidden; margin-top:10px; }
+    .progress-bar { height: 100%; width: 0; background: var(--blue-mid); border-radius: 2px; transition: width .3s; }
+    .progress-bar.indeterminate { animation: indeterminate 1.4s ease-in-out infinite; width: 40%; }
+    @keyframes indeterminate {
+      0%   { transform: translateX(-100%); }
+      100% { transform: translateX(350%); }
+    }
+
+    /* ── Output area ── */
+    .output-wrap { display: flex; flex-direction: column; gap: 1.25rem; }
+
+    .output-top {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px;
+    }
+
+    .output-heading {
+      font-family: var(--font-serif);
+      font-size: 1.4rem; color: var(--accent);
+      letter-spacing: -0.01em;
+    }
+
+    .output-heading em { font-style: italic; color: var(--blue-mid); }
+
+    .btn-copy {
+      font-family: var(--font-mono); font-size: 9px;
+      letter-spacing: 0.12em; text-transform: uppercase;
+      padding: 5px 12px; border: 1.5px solid var(--line2);
+      background: var(--paper); color: var(--muted);
+      border-radius: 4px; cursor: pointer;
+      transition: all .15s; display: none;
+    }
+    .btn-copy:hover { border-color: var(--blue-mid); color: var(--blue); }
+
+    /* Stats row */
+    .stats-row { display: flex; gap: 10px; }
+    .stat-card {
+      flex: 1; background: var(--paper);
+      border: 1.5px solid var(--line2); border-radius: var(--r);
+      padding: 10px 12px; text-align: center;
+    }
+    .stat-val { font-family: var(--font-mono); font-size: 1.1rem; font-weight: 500; color: var(--accent); display: block; }
+    .stat-key { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted2); }
+
+    /* Output terminal */
+    .terminal {
+      background: #0f172a; color: #e2e8f0;
+      border-radius: var(--r); border: 1.5px solid #1e293b;
+      padding: 1.25rem;
+      font-family: var(--font-mono); font-size: 12px; line-height: 1.9;
+      white-space: pre-wrap; word-break: break-word;
+      min-height: 360px; max-height: 600px; overflow-y: auto;
+      box-shadow: var(--shadow-md);
+    }
+
+    .terminal::-webkit-scrollbar { width: 5px; }
+    .terminal::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+
+    .terminal-placeholder {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      min-height: 300px; gap: 12px; color: #475569;
+      text-align: center;
+    }
+    .terminal-placeholder svg { width:40px;height:40px;stroke:#334155;fill:none;stroke-width:1; }
+    .terminal-placeholder p { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+
+    .terminal .log-line { color: #64748b; }
+    .terminal .log-ok   { color: #4ade80; }
+    .terminal .terminal-text { color: #f1f5f9; }
+
+    /* ── Footer ── */
+    footer {
+      border-top: 1.5px solid var(--line2); background: var(--paper);
+      padding: 10px 2rem;
+      display: flex; align-items: center; justify-content: space-between;
+      font-family: var(--font-mono); font-size: 9px;
+      letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted2);
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Top bar -->
+  <header class="topbar">
+    <div class="logo">
+      <span class="logo-word">Text<em>Lens</em></span>
+      <span class="logo-tag">Vision OCR</span>
+    </div>
+    <div class="topbar-right">
+      <span class="status-badge" id="status-badge">
+        <span class="status-dot"></span>
+        <span id="status-text">Standby</span>
+      </span>
+    </div>
+  </header>
+
+  <!-- Workspace -->
+  <main class="workspace">
+
+    <!-- LEFT COLUMN -->
+    <div style="display:flex;flex-direction:column;gap:1.25rem;">
+
+      <!-- Image Source card -->
+      <div class="card">
+        <div class="card-head">
+          <span class="card-label">01 / Image Source</span>
+          <div class="tabs">
+            <div class="tab active" id="tab-upload" onclick="switchTab('upload')">Upload</div>
+            <div class="tab" id="tab-gallery" onclick="switchTab('gallery')">Samples</div>
+          </div>
+        </div>
+        <div class="card-body">
+
+          <!-- Upload tab -->
+          <div id="upload-panel">
+            <div class="upload-zone" id="drop-zone">
+              <input type="file" id="file-input" accept="image/*" />
+              <div class="upload-icon">
+                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </div>
+              <div class="upload-title">Drop image here</div>
+              <div class="upload-sub">or click to browse · PNG JPG WEBP</div>
+            </div>
+            <div id="preview-wrap">
+              <img id="preview-img" src="" alt="" />
+              <div class="preview-meta">
+                <span id="preview-name">—</span>
+                <span id="preview-size">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Gallery tab -->
+          <div id="gallery-panel">
+            <div class="gallery-grid" id="gallery-grid">
+              <div class="gallery-empty" id="gallery-empty">
+                Loading samples…
+              </div>
+            </div>
+            <div id="gallery-selected-info" style="margin-top:8px;font-family:var(--font-mono);font-size:10px;color:var(--muted);display:none;">
+              Selected: <span id="gallery-selected-name">—</span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Config card -->
+      <div class="card">
+        <div class="card-head">
+          <span class="card-label">02 / Configuration</span>
+        </div>
+        <div class="card-body">
+          <div class="field">
+            <label class="field-label">API URL</label>
+            <input class="field-input" id="api-url" type="text" value="{{ default_url }}" />
+          </div>
+          <div class="field">
+            <label class="field-label">API Key</label>
+            <input class="field-input" id="api-key" type="password" placeholder="Bearer token" value="{{ default_key }}" />
+          </div>
+          <div class="field">
+            <label class="field-label">Model</label>
+            <input class="field-input" id="model" type="text" value="{{ default_model }}" />
+          </div>
+          <div class="field">
+            <label class="field-label">Extraction Prompt</label>
+            <textarea class="field-input" id="prompt">Extract all text and table data from this image.
+Include both printed and handwritten text.
+Return the text exactly as it appears.</textarea>
+          </div>
+
+          <div class="progress-wrap">
+            <div class="progress-bar" id="progress-bar"></div>
+          </div>
+
+          <button class="btn-extract" id="extract-btn" disabled onclick="doExtract()">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            Extract Text
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- RIGHT COLUMN -->
+    <div class="output-wrap">
+      <div class="output-top">
+        <div class="output-heading">Extracted <em>Output</em></div>
+        <button class="btn-copy" id="copy-btn" onclick="copyText()">Copy</button>
+      </div>
+
+      <!-- Stats -->
+      <div class="stats-row" id="stats-row" style="display:none;">
+        <div class="stat-card"><span class="stat-val" id="s-words">–</span><span class="stat-key">Words</span></div>
+        <div class="stat-card"><span class="stat-val" id="s-chars">–</span><span class="stat-key">Chars</span></div>
+        <div class="stat-card"><span class="stat-val" id="s-lines">–</span><span class="stat-key">Lines</span></div>
+        <div class="stat-card"><span class="stat-val" id="s-time">–</span><span class="stat-key">Seconds</span></div>
+      </div>
+
+      <!-- Terminal -->
+      <div class="terminal" id="terminal">
+        <div class="terminal-placeholder" id="term-placeholder">
+          <svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <p>Select an image and click Extract Text</p>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <footer>
+    <span>TextLens ·Vision</span>
+    <span id="clock">──</span>
+  </footer>
+</div>
+
+<script>
+// ── State ─────────────────────────────────────────────────────────────────
+let mode          = 'upload';   // 'upload' | 'gallery'
+let uploadedB64   = null;
+let selectedSample = null;
+let extractedText  = '';
+
+// ── Clock ─────────────────────────────────────────────────────────────────
+function tick() {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleTimeString('en-GB', { hour12: false });
+}
+tick(); setInterval(tick, 1000);
+
+// ── Status ────────────────────────────────────────────────────────────────
+function setStatus(state, label) {
+  const b = document.getElementById('status-badge');
+  b.className = 'status-badge ' + state;
+  document.getElementById('status-text').textContent = label;
+}
+
+// ── Tabs ──────────────────────────────────────────────────────────────────
+function switchTab(t) {
+  mode = t;
+  document.getElementById('tab-upload').classList.toggle('active', t === 'upload');
+  document.getElementById('tab-gallery').classList.toggle('active', t === 'gallery');
+  document.getElementById('upload-panel').style.display  = t === 'upload'  ? '' : 'none';
+  document.getElementById('gallery-panel').style.display = t === 'gallery' ? '' : 'none';
+  if (t === 'gallery') loadGallery();   // always reload — picks up newly added files
+  refreshExtractBtn();
+}
+
+// ── Upload ────────────────────────────────────────────────────────────────
+const dropZone  = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('dragover',  e => { e.preventDefault(); dropZone.classList.add('drag'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag');
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith('image/')) loadUpload(f);
+});
+fileInput.addEventListener('change', e => { if (e.target.files[0]) loadUpload(e.target.files[0]); });
+
+function loadUpload(file) {
+  const reader = new FileReader();
+  reader.onload = ev => {
+    uploadedB64 = ev.target.result.split(',')[1];
+    document.getElementById('preview-img').src = ev.target.result;
+    document.getElementById('preview-name').textContent =
+      file.name.length > 24 ? file.name.slice(0,22) + '…' : file.name;
+    document.getElementById('preview-size').textContent =
+      (file.size / 1024).toFixed(1) + ' KB';
+    document.getElementById('preview-wrap').style.display = 'block';
+    setStatus('ready', 'Ready');
+    refreshExtractBtn();
+  };
+  reader.readAsDataURL(file);
+}
+
+// ── Gallery ───────────────────────────────────────────────────────────────
+async function loadGallery() {
+  const grid = document.getElementById('gallery-grid');
+  grid.innerHTML = '<div class="gallery-empty">Loading…</div>';
+  try {
+    const res   = await fetch('/samples');
+    const files = await res.json();
+    grid.innerHTML = '';
+    if (files.length === 0) {
+      grid.innerHTML = '<div class="gallery-empty">No images found.<br><br>Add JPG / PNG / WEBP files into<br><code style="font-size:10px;background:#f3f4f6;padding:2px 6px;border-radius:3px;">assets/samples/</code><br>then click Samples tab again.</div>';
+      return;
+    }
+    files.forEach(name => {
+      const item = document.createElement('div');
+      item.className = 'gallery-item';
+      item.dataset.name = name;
+      if (selectedSample === name) item.classList.add('selected');
+      item.innerHTML = `
+        <img src="/samples/${encodeURIComponent(name)}" alt="${name}" loading="lazy" />
+        <div class="gallery-selected-badge">✓</div>
+        <div class="gallery-item-name">${name}</div>
+      `;
+      item.addEventListener('click', () => selectSample(name));
+      grid.appendChild(item);
+    });
+  } catch {
+    grid.innerHTML = '<div class="gallery-empty">Failed to load samples.<br>Make sure Flask is running.</div>';
+  }
+}
+
+function selectSample(name) {
+  selectedSample = name;
+  document.querySelectorAll('.gallery-item').forEach(el => {
+    el.classList.toggle('selected', el.dataset.name === name);
+  });
+  document.getElementById('gallery-selected-info').style.display = '';
+  document.getElementById('gallery-selected-name').textContent = name;
+  setStatus('ready', 'Ready');
+  refreshExtractBtn();
+}
+
+// ── Extract button state ──────────────────────────────────────────────────
+function refreshExtractBtn() {
+  const ok = (mode === 'upload' && uploadedB64) ||
+             (mode === 'gallery' && selectedSample);
+  document.getElementById('extract-btn').disabled = !ok;
+}
+
+// ── Extract ───────────────────────────────────────────────────────────────
+async function doExtract() {
+  const prompt  = document.getElementById('prompt').value.trim();
+  const api_url = document.getElementById('api-url').value.trim();
+  const api_key = document.getElementById('api-key').value.trim();
+  const model   = document.getElementById('model').value.trim();
+
+  if (!prompt) { alert('Please enter a prompt.'); return; }
+
+  setStatus('working', 'Extracting…');
+  document.getElementById('extract-btn').disabled = true;
+  document.getElementById('copy-btn').style.display = 'none';
+  document.getElementById('stats-row').style.display = 'none';
+
+  const bar = document.getElementById('progress-bar');
+  bar.className = 'progress-bar indeterminate';
+
+  const term = document.getElementById('terminal');
+  term.innerHTML = '';
+  const log = (cls, txt) => {
+    const s = document.createElement('span');
+    s.className = cls; s.textContent = txt + '\n';
+    term.appendChild(s);
+    term.scrollTop = term.scrollHeight;
+  };
+
+  log('log-line', '> Preparing request…');
+
+  const t0 = Date.now();
+
+  try {
+    let body, fetchOpts;
+
+    if (mode === 'upload') {
+      log('log-line', '> Encoding uploaded image…');
+      body = JSON.stringify({ image_b64: uploadedB64, prompt, api_url, api_key, model });
+      fetchOpts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body };
+    } else {
+      log('log-line', `> Loading sample: ${selectedSample}`);
+      body = JSON.stringify({ sample: selectedSample, prompt, api_url, api_key, model });
+      fetchOpts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body };
+    }
+
+    const endpoint = api_url.replace(/\/$/, '').replace(/\/api\/chat\/completions$/, '') + '/api/chat/completions';
+    log('log-line', `> Sending to ${endpoint} …`);
+    const res  = await fetch('/extract', fetchOpts);
+    const data = await res.json();
+
+    if (!res.ok || data.error) throw new Error(data.error || 'Unknown error');
+
+    const elapsed = ((Date.now() - t0) / 1000).toFixed(2);
+    extractedText  = data.result;
+
+    log('log-ok', `> Done in ${elapsed}s\n`);
+
+    // Typewriter reveal
+    const pre = document.createElement('span');
+    pre.className = 'terminal-text';
+    term.appendChild(pre);
+    let i = 0;
+    const reveal = setInterval(() => {
+      if (i < extractedText.length) {
+        pre.textContent += extractedText[i++];
+        term.scrollTop = term.scrollHeight;
+      } else {
+        clearInterval(reveal);
+        // Stats
+        const words = extractedText.trim().split(/\s+/).filter(Boolean).length;
+        document.getElementById('s-words').textContent = words;
+        document.getElementById('s-chars').textContent = extractedText.length;
+        document.getElementById('s-lines').textContent = extractedText.split('\n').length;
+        document.getElementById('s-time').textContent  = elapsed;
+        document.getElementById('stats-row').style.display = 'flex';
+        document.getElementById('copy-btn').style.display  = '';
+        setStatus('ready', 'Complete');
+      }
+    }, 6);
+
+  } catch (err) {
+    log('log-line', '\n> ERROR: ' + err.message);
+    setStatus('error', 'Failed');
+  }
+
+  bar.className = 'progress-bar';
+  bar.style.width = '0';
+  document.getElementById('extract-btn').disabled = false;
+  refreshExtractBtn();
+}
+
+// ── Copy ──────────────────────────────────────────────────────────────────
+function copyText() {
+  if (!extractedText) return;
+  navigator.clipboard.writeText(extractedText).then(() => {
+    const btn = document.getElementById('copy-btn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
+  });
+}
+</script>
+</body>
+</html>
